@@ -599,6 +599,13 @@ MISSING_CONSTRAINT는 issues 배열에 넣지 않는다. missing_constraints 배
             if sep:
                 issue["replacement"] = diagnosis + "\n\n" + snippet
 
+        # 요구사항 손실 방지: inline 이슈의 replacement가 null이면 프론트가 ""로 해석해
+        # "첨삭 반영" 때 snippet이 통째로 삭제된다(실측: 기능 목록 466자가 사라짐).
+        # 삭제는 빈 문자열("")로만 표현하므로, null은 '바꿀 내용 없음'으로 보고 원문을 유지한다.
+        # CODE_DUMP 처리보다 뒤에 둬야 한다(앞에 두면 코드 첫 문단이 두 번 붙는다).
+        if issue["scope"] != "structural" and issue["replacement"] is None:
+            issue["replacement"] = snippet
+
         # occurrence: 동일 snippet 등장 순서 자동 계산 (0-based)
         issue["occurrence"] = seen_snippets.get(snippet, 0)
         seen_snippets[snippet] = seen_snippets.get(snippet, 0) + 1
