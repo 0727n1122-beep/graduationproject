@@ -60,7 +60,7 @@ def _embed_batch(texts: list[str], input_type: str, api_key: str) -> list[list[f
         VOYAGE_API_URL,
         headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
         json={"input": texts, "model": MODEL, "input_type": input_type},
-        timeout=8,  # 근거 인용은 부가 기능이라, 느리면 빨리 포기하고 진단 자체를 지연시키지 않음
+        timeout=3,  # 근거 인용은 부가 기능이라, 느리면 빨리 포기하고 진단 자체를 지연시키지 않음
     )
     res.raise_for_status()
     return [d["embedding"] for d in res.json()["data"]]
