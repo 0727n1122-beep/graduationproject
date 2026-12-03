@@ -9,7 +9,7 @@
 // 아쿠아블루(#00C9C8/#0891B2) 테마 — AuthForm.tsx와 동일한 팔레트.
 // ============================================================
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type {
   Issue,
   IssueState,
@@ -24,7 +24,8 @@ import {
   assembleFinalText,
   buildDisplaySegments,
   estimateCost,
-  estimateTokens,
+  loadTokenCounter,
+  type TokenCounter,
   gradeFor,
   isDeleteIssue,
   isEditable,
@@ -72,8 +73,22 @@ export default function DiagnosisCards({ prompt, result, eyebrow = "03 · 첨삭
 
   const segments = useMemo(() => buildDisplaySegments(prompt, issues), [prompt, issues]);
   const finalText = useMemo(() => assembleFinalText(segments, missing), [segments, missing]);
-  const beforeTok = useMemo(() => estimateTokens(prompt), [prompt]);
-  const afterTok = useMemo(() => estimateTokens(finalText), [finalText]);
+  // "완료"를 누르기 전에 준비되도록 첨삭 화면이 뜰 때 토크나이저를 받아 둔다.
+  const [counter, setCounter] = useState<TokenCounter | "failed" | null>(null);
+  useEffect(() => {
+    let alive = true;
+    loadTokenCounter().then(
+      (fn) => alive && setCounter(() => fn),
+      () => alive && setCounter("failed"),
+    );
+    return () => {
+      alive = false;
+    };
+  }, []);
+  const tokens = useMemo(
+    () => (typeof counter === "function" ? { before: counter(prompt), after: counter(finalText) } : null),
+    [counter, prompt, finalText],
+  );
 
   const totalIssues = issues.length;
   const resolved = issues.filter((i) => i.status === "applied").length;
@@ -212,7 +227,7 @@ export default function DiagnosisCards({ prompt, result, eyebrow = "03 · 첨삭
       </div>
 
       {view === "complete" ? (
-        <DiagnosisComplete finalText={finalText} beforeTok={beforeTok} afterTok={afterTok} totalIssues={totalIssues} resolved={resolved} />
+        <DiagnosisComplete finalText={finalText} tokens={tokens} tokenFailed={counter === "failed"} totalIssues={totalIssues} resolved={resolved} />
       ) : (
         <>
           {/* ── 제출한 답안 ────────────── */}
@@ -822,21 +837,28 @@ function SourceBadge({ source, className = "" }: { source: SourceCitation[]; cla
 // ── 완료 화면 ───────────────────────
 function DiagnosisComplete({
   finalText,
-  beforeTok,
-  afterTok,
+  tokens,
+  tokenFailed,
   totalIssues,
   resolved,
 }: {
   finalText: string;
-  beforeTok: number;
-  afterTok: number;
+  /** 토크나이저를 받는 동안에는 null */
+  tokens: { before: number; after: number } | null;
+  tokenFailed: boolean;
   totalIssues: number;
   resolved: number;
 }) {
   const [copied, setCopied] = useState(false);
-  const pct = beforeTok ? Math.max(0, Math.round((1 - afterTok / beforeTok) * 100)) : 0;
+  const beforeTok = tokens?.before ?? 0;
+  const afterTok = tokens?.after ?? 0;
+  // 조건을 더하면 길어질 수 있으므로 0으로 막지 않고, 늘어난 경우는 늘었다고 그대로 보여준다.
+  const change = beforeTok ? Math.round((afterTok / beforeTok - 1) * 100) : 0;
+  const grew = change > 0;
   const iter = iterationEstimate(totalIssues, resolved);
-  const maxCost = Math.max(...MODEL_PRICING.map((m) => estimateCost(beforeTok, m)));
+  const maxCost = Math.max(
+    ...MODEL_PRICING.flatMap((m) => [estimateCost(beforeTok, m), estimateCost(afterTok, m)]),
+  );
 
   function copy() {
     navigator.clipboard
@@ -862,53 +884,67 @@ function DiagnosisComplete({
         </div>
       </div>
 
-      <div className="rounded-xl border border-[#E4E8EE] bg-white p-5">
-        <h3 className="mb-3 text-[12.5px] font-extrabold tracking-wide text-[#5C6773]">토큰 절감 내역</h3>
-        <LedgerRow k="최적화 전" v={String(beforeTok)} />
-        <LedgerRow k="최적화 후" v={String(afterTok)} highlight />
-        <LedgerRow k="절감률" v={`${pct}%`} highlight big />
-        <LedgerRow k="예상 연쇄 수정" v={`${iter.before}회 → ${iter.after}회`} highlight />
-      </div>
+      {tokens ? (
+        <>
+          <div className="rounded-xl border border-[#E4E8EE] bg-white p-5">
+            <h3 className="mb-3 text-[12.5px] font-extrabold tracking-wide text-[#5C6773]">토큰 변화</h3>
+            <LedgerRow k="최적화 전" v={String(beforeTok)} />
+            <LedgerRow k="최적화 후" v={String(afterTok)} highlight />
+            <LedgerRow k={grew ? "늘어난 비율" : "절감률"} v={grew ? `+${change}%` : `${-change}%`} highlight big />
+            <LedgerRow k="예상 연쇄 수정" v={`${iter.before}회 → ${iter.after}회`} highlight />
+            <p className="mt-2 text-[10.5px] font-semibold text-[#9AA4B0]">
+              {grew ? "빠진 조건과 단계 정리를 더해 요청이 길어졌어요. " : ""}토큰 수는 cl100k_base 토크나이저 기준이라 모델마다 조금 다를 수 있어요.
+            </p>
+          </div>
 
-      <div className="rounded-xl border border-[#E4E8EE] bg-white p-5">
-        <h3 className="mb-0.5 text-[12.5px] font-extrabold tracking-wide text-[#5C6773]">모델별 비용 비교</h3>
-        <div className="mb-3 font-mono text-[10.5px] font-bold text-[#9AA4B0]">
-          최적화 후 예상 · {MODEL_PRICING.length}개 모델
+          <div className="rounded-xl border border-[#E4E8EE] bg-white p-5">
+            <h3 className="mb-0.5 text-[12.5px] font-extrabold tracking-wide text-[#5C6773]">모델별 비용 비교</h3>
+            <div className="mb-3 font-mono text-[10.5px] font-bold text-[#9AA4B0]">
+              최적화 후 예상 · {MODEL_PRICING.length}개 모델
+            </div>
+            <div className="flex flex-col gap-2">
+              {MODEL_PRICING.map((m, idx) => {
+                const before = estimateCost(beforeTok, m);
+                const after = estimateCost(afterTok, m);
+                // 최소 폭을 같게 둬야 작은 값에서 전/후 길이가 뒤바뀌어 보이지 않는다.
+                // 아주 싼 모델도 늘어난 부분이 가려지지 않도록, 늘었을 때는 최소 폭을 다르게 둔다.
+                const wBefore = Math.max(grew ? 2 : 3, (before / maxCost) * 100);
+                const wAfter = Math.max(grew ? 4 : 3, (after / maxCost) * 100);
+                return (
+                  <div key={m.key} className="flex items-center gap-2.5">
+                    <span className="w-[62px] flex-none text-[11px] font-extrabold text-[#182430]">
+                      {m.name}
+                      {idx === 0 && <span className="ml-0.5 text-[#E5484D]">★</span>}
+                    </span>
+                    <div className="relative h-4 flex-1 overflow-hidden rounded-md bg-[#F5F7F9]">
+                      {/* 짧은 막대를 위에 그려야 길어진 경우에도 "최적화 전"이 가려지지 않는다 */}
+                      <div className={`absolute inset-y-0 left-0 rounded-l-md ${grew ? "z-10 bg-[#C3CBD4]" : "bg-[#9AA4B0] opacity-35"}`} style={{ width: `${wBefore}%` }} />
+                      <div className="absolute inset-y-0 left-0 rounded-md bg-[#00C9C8] opacity-90" style={{ width: `${wAfter}%` }} />
+                    </div>
+                    <span className="w-[58px] flex-none text-right font-mono text-[10.5px] font-semibold text-[#5C6773]">
+                      ${after.toFixed(4)}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+            <div className="mt-2.5 flex gap-3.5 text-[10.5px] font-bold text-[#9AA4B0]">
+              <span className="inline-flex items-center gap-1">
+                <i className={`inline-block h-[9px] w-[9px] rounded-[3px] ${grew ? "bg-[#C3CBD4]" : "bg-[#9AA4B0] opacity-35"}`} />
+                최적화 전
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <i className="inline-block h-[9px] w-[9px] rounded-[3px] bg-[#00C9C8]" />
+                최적화 후
+              </span>
+            </div>
+          </div>
+        </>
+      ) : (
+        <div className="rounded-xl border border-[#E4E8EE] bg-white p-5 text-[12px] font-semibold text-[#9AA4B0]">
+          {tokenFailed ? "토큰 수를 불러오지 못했어요. 새로고침한 뒤 다시 시도해주세요." : "토큰 수를 세는 중이에요…"}
         </div>
-        <div className="flex flex-col gap-2">
-          {MODEL_PRICING.map((m, idx) => {
-            const before = estimateCost(beforeTok, m);
-            const after = estimateCost(afterTok, m);
-            const wBefore = Math.max(4, (before / maxCost) * 100);
-            const wAfter = Math.max(3, (after / maxCost) * 100);
-            return (
-              <div key={m.key} className="flex items-center gap-2.5">
-                <span className="w-[62px] flex-none text-[11px] font-extrabold text-[#182430]">
-                  {m.name}
-                  {idx === 0 && <span className="ml-0.5 text-[#E5484D]">★</span>}
-                </span>
-                <div className="relative h-4 flex-1 overflow-hidden rounded-md bg-[#F5F7F9]">
-                  <div className="absolute inset-y-0 left-0 rounded-l-md bg-[#9AA4B0] opacity-35" style={{ width: `${wBefore}%` }} />
-                  <div className="absolute inset-y-0 left-0 rounded-md bg-[#00C9C8] opacity-90" style={{ width: `${wAfter}%` }} />
-                </div>
-                <span className="w-[58px] flex-none text-right font-mono text-[10.5px] font-semibold text-[#5C6773]">
-                  ${after.toFixed(4)}
-                </span>
-              </div>
-            );
-          })}
-        </div>
-        <div className="mt-2.5 flex gap-3.5 text-[10.5px] font-bold text-[#9AA4B0]">
-          <span className="inline-flex items-center gap-1">
-            <i className="inline-block h-[9px] w-[9px] rounded-[3px] bg-[#9AA4B0] opacity-35" />
-            최적화 전
-          </span>
-          <span className="inline-flex items-center gap-1">
-            <i className="inline-block h-[9px] w-[9px] rounded-[3px] bg-[#00C9C8]" />
-            최적화 후
-          </span>
-        </div>
-      </div>
+      )}
     </div>
   );
 }

@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@react-oauth/google": "^0.12.1",
+    "js-tiktoken": "^1.0.21",
     "next": "16.2.6",
     "react": "19.2.4",
     "react-dom": "19.2.4"
