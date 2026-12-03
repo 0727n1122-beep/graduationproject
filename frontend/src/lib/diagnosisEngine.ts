@@ -12,6 +12,7 @@ import type {
   MonoStepState,
   Segment,
 } from "@/types/diagnosis";
+import { Tiktoken } from "js-tiktoken/lite";
 
 /**
  * 원본 텍스트에서 snippet이 등장하는 모든 위치를 찾아
@@ -154,11 +155,24 @@ export function assembleFinalText(segments: Segment[], missing: MissingConstrain
   return text;
 }
 
-/** 데모용 근사치 — v5 API는 issue별 토큰 절감치를 내려주지 않으므로(스키마에 없음),
- *  "완성된 텍스트 전/후"를 직접 추정해서 비교한다. */
-export function estimateTokens(text: string): number {
-  if (!text) return 0;
-  return Math.max(1, Math.ceil(text.length / 2.5));
+export type TokenCounter = (text: string) => number;
+
+let counterPromise: Promise<TokenCounter> | null = null;
+
+/** "완성된 텍스트 전/후"의 토큰 수를 세는 함수. 백엔드 count_tokens와 같은 cl100k_base 토크나이저를 써서
+ *  히스토리에 저장되는 원문 토큰 수와 같은 값이 나온다. (Claude 등 다른 모델과는 조금 다를 수 있음)
+ *  단어표가 커서(압축 약 500KB) 첫 화면 로딩에 넣지 않고, 첨삭 결과가 뜰 때 따로 내려받는다. */
+export function loadTokenCounter(): Promise<TokenCounter> {
+  counterPromise ??= import("js-tiktoken/ranks/cl100k_base")
+    .then(({ default: ranks }) => {
+      const encoder = new Tiktoken(ranks);
+      return (text: string) => (text ? encoder.encode(text).length : 0);
+    })
+    .catch((error) => {
+      counterPromise = null; // 다음에 다시 시도할 수 있게
+      throw error;
+    });
+  return counterPromise;
 }
 
 export interface Grade {
