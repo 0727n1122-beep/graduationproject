@@ -16,8 +16,73 @@
 
 
 ## 🔗 배포 링크
-- **서비스**: https://amused-clarity-production-ef3e.up.railway.app/
+- **서비스**: https://graduationproject-murex.vercel.app
 - **백엔드 API**: https://graduationproject-production-7999.up.railway.app/docs
+
+---
+
+## 🚀 실행 방법
+
+로컬에서 실행하려면 백엔드와 프론트엔드를 각각 터미널 하나씩에서 켭니다.
+
+**필요한 것**: Python 3.9, Node.js 20.9 이상, Anthropic API 키
+
+### 1. 저장소 받기
+
+```bash
+git clone https://github.com/0727n1122-beep/graduationproject.git
+cd graduationproject
+```
+
+### 2. 백엔드 (FastAPI)
+
+```bash
+cd backend
+python3 -m venv venv
+source venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env
+```
+
+`backend/.env`에 값을 입력합니다. 쓰지 않는 항목은 줄을 지웁니다.
+
+| 변수 | 필수 | 설명 |
+|------|------|------|
+| `ANTHROPIC_API_KEY` | 필수 | Claude API 키 |
+| `ANTHROPIC_BASE_URL` | 선택 | 수업용 Virtual Key를 쓸 때만 필요합니다. 개인 키를 쓰면 이 줄을 지웁니다 |
+| `VOYAGE_API_KEY` | 선택 | 근거 인용의 관련도 순위에 씁니다. 없으면 순위 없이 근거를 붙입니다 |
+| `GOOGLE_CLIENT_ID` | 선택 | 구글 로그인을 쓸 때 필요합니다 |
+| `JWT_SECRET_KEY` | 배포 시 필수 | 로그인 토큰 서명 키 |
+| `DATABASE_URL` | 선택 | 없으면 `backend/minifi.db`(SQLite)를 자동으로 만듭니다 |
+
+```bash
+uvicorn main:app --reload
+```
+
+http://localhost:8000/docs 가 열리면 정상입니다.
+
+### 3. 프론트엔드 (Next.js)
+
+새 터미널에서 저장소 폴더로 이동한 뒤 실행합니다.
+
+```bash
+cd frontend
+npm install
+cp .env.example .env.local
+npm run dev
+```
+
+http://localhost:3000/diagnose 에서 첨삭을 써 볼 수 있습니다.
+`.env.local`의 `NEXT_PUBLIC_API_URL`은 백엔드 주소(기본값 `http://localhost:8000`)이고,
+구글 로그인을 쓰려면 `NEXT_PUBLIC_GOOGLE_CLIENT_ID`도 입력합니다.
+
+### 4. 테스트와 평가
+
+```bash
+node src/test_engine.mjs
+```
+
+결과물 품질 평가 스크립트의 사용법은 [backend/eval/README.md](backend/eval/README.md)에 있습니다.
 
 ---
 
