@@ -140,7 +140,7 @@ node src/test_engine.mjs
 
 | 구성 요소 | 기술 | 역할 |
 |-----------|------|------|
-| **Frontend** | Next.js / Railway | 프롬프트 입력 UI, Before/After 시각화, 비용 비교 차트 |
+| **Frontend** | Next.js / Vercel | 프롬프트 입력 UI, Before/After 시각화, 비용 비교 차트 |
 | **Backend** | FastAPI / Railway | 룰 기반 차단, tiktoken 토큰 계산, 7모델 비용 계산 |
 | **AI** | Claude API (Haiku) | 7개 카테고리 진단, 프롬프트 최적화, JSON 반환 |
 
@@ -160,7 +160,7 @@ node src/test_engine.mjs
 
 | 구분 | 기술 |
 |------|------|
-| Frontend | Next.js, Railway |
+| Frontend | Next.js, Vercel |
 | Backend | FastAPI (Python), Railway |
 | AI | Claude API (claude-haiku-4-5-20251001) |
 | 토큰 계산 | tiktoken (cl100k_base) |
