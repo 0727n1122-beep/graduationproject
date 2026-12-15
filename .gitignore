@@ -3,3 +3,6 @@ node_modules/
 .DS_Store
 *.log
 backend/venv/
+
+# 로컬 개발용 SQLite DB (서버가 시작할 때 자동 생성)
+backend/*.db
